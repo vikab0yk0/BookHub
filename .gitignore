@@ -1,4 +1,6 @@
-   venv_bookhub/
-   __pycache__/
-   *.pyc
-   *.env
+__pycache__/
+*.pyc
+.idea/
+.venv/
+.env
+BookHub/

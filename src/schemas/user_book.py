@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, ConfigDict
+from src.schemas.book import BookShort
 
 
 class UserBookIn(BaseModel):
@@ -14,3 +15,4 @@ class UserBookOut(BaseModel):
     book_id: int
     status: str
     added_at: datetime
+    book: BookShort | None = None
