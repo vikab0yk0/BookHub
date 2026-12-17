@@ -1,56 +1,64 @@
-import json
-import threading
-import pika
 import asyncio
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-import uvicorn
+import os
+import pickle
+import aio_pika
+import websockets
 
-app = FastAPI(title="Notification Service")
+active_connections = set()
+RABBITMQ_HOST = os.getenv("RABBITMQ_HOST", "localhost")
 
 
-active_connections = []
-
-@app.websocket("/")
-async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
-    active_connections.append(websocket)
+async def ws_handler(websocket):
+    active_connections.add(websocket)
     print("[WS] Клиент подключился.")
     try:
-        while True:
-            data = await websocket.receive_text()
-            print(f"[WS] Клиент прислал: {data}")
-    except WebSocketDisconnect:
-        active_connections.remove(websocket)
+        async for message in websocket:
+            print(f"[WS] Клиент прислал: {message}")
+    except websockets.ConnectionClosed:
+        pass
+    finally:
+        active_connections.discard(websocket)
         print("[WS] Клиент отключился.")
 
 
-def rabbitmq_consumer():
-    connection = pika.BlockingConnection(pika.ConnectionParameters('localhost'))
-    channel = connection.channel()
+async def rabbitmq_consumer():
+    amqp_url = f"amqp://guest:guest@{RABBITMQ_HOST}:5672/"
+    connection = await aio_pika.connect_robust(amqp_url)
+    async with connection:
+        channel = await connection.channel()
+        queue = await channel.declare_queue("book_events", durable=True)
+        print("[RabbitMQ] Ожидание сообщений в 'book_events'...")
 
-    channel.queue_declare(queue='book_events', durable=True)
-    print("[RabbitMQ] Ожидание сообщений в 'book_events'...")
+        async with queue.iterator() as queue_iter:
+            async for message in queue_iter:
+                event = pickle.loads(message.body)
+                print(f"[RabbitMQ -> WS] Получено событие: {event}")
 
-    def callback(ch, method, properties, body):
-        event = json.loads(body.decode('utf-8'))
-        print(f"[RabbitMQ -> WS] Получено событие: {event}")
+                notification = {
+                    "event": event.get("event"),
+                    "book_title": event.get("book_title"),
+                    "user_id": event.get("user_id"),
+                    "status": event.get("status"),
+                    "text": f"Книга «{event.get('book_title')}» добавлена в список ({event.get('status')}) пользователем {event.get('user_id')}",
+                }
+                payload = pickle.dumps(notification)
 
-        notification = f"Новый заказ! Книга: {event.get('book_title')}, Пользователь: {event.get('user_id')}"
+                for ws in list(active_connections):
+                    try:
+                        await ws.send(payload)
+                    except Exception as e:
+                        print(f"[WS ERROR] Ошибка отправки: {e}")
 
-        for ws in active_connections:
-            try:
-                asyncio.run_coroutine_threadsafe(ws.send_text(notification), ws.loop)
-            except Exception as e:
-                print(f"Ошибка отправки: {e}")
+                await message.ack()
 
-    channel.basic_consume(queue='book_events', on_message_callback=callback, auto_ack=True)
-    channel.start_consuming()
 
-@app.on_event("startup")
-def startup_event():
-    thread = threading.Thread(target=rabbitmq_consumer, daemon=True)
-    thread.start()
+async def main():
+    asyncio.create_task(rabbitmq_consumer())
+
+    async with websockets.serve(ws_handler, "0.0.0.0", 8001):
+        print("[WS] WebSocket-сервер запущен на ws://0.0.0.0:8001")
+        await asyncio.Future()
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8001)
+    asyncio.run(main())
