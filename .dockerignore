@@ -4,3 +4,5 @@ __pycache__
 .git
 .idea
 .vscode
+ws_client.py
+*.docx
