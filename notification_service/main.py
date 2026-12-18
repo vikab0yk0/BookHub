@@ -6,6 +6,8 @@ import websockets
 
 active_connections = set()
 RABBITMQ_HOST = os.getenv("RABBITMQ_HOST", "localhost")
+RABBITMQ_PORT = int(os.getenv("RABBITMQ_PORT", 5672))
+WS_PORT = int(os.getenv("WS_PORT", 8001))
 
 
 async def ws_handler(websocket):
@@ -22,7 +24,7 @@ async def ws_handler(websocket):
 
 
 async def rabbitmq_consumer():
-    amqp_url = f"amqp://guest:guest@{RABBITMQ_HOST}:5672/"
+    amqp_url = f"amqp://guest:guest@{RABBITMQ_HOST}:{RABBITMQ_PORT}/"
     connection = await aio_pika.connect_robust(amqp_url)
     async with connection:
         channel = await connection.channel()
@@ -55,8 +57,8 @@ async def rabbitmq_consumer():
 async def main():
     asyncio.create_task(rabbitmq_consumer())
 
-    async with websockets.serve(ws_handler, "0.0.0.0", 8001):
-        print("[WS] WebSocket-сервер запущен на ws://0.0.0.0:8001")
+    async with websockets.serve(ws_handler, "0.0.0.0", WS_PORT):
+        print(f"[WS] WebSocket-сервер запущен на ws://0.0.0.0:{WS_PORT}")
         await asyncio.Future()
 
 
