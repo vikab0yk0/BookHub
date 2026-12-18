@@ -45,6 +45,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg2://postgres:postgrespassword@postgres:${POSTGRES_PORT:-5432}/bookhub_db
       GRPC_PORT: ${GRPC_PORT:-50051}
+       JWT_SECRET: ${JWT_SECRET:-super_secret_key_change_me_at_least_32_chars_long}
     ports:
       - "${GRPC_PORT:-50051}:${GRPC_PORT:-50051}"
     depends_on:
